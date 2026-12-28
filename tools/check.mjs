@@ -10,7 +10,10 @@ const {default:quote}=await import(pathToFileURL(join(root,'assets/enquiry.js'))
 const read=p=>readFileSync(join(root,p),'utf8');
 const sitemap=read('sitemap.xml');
 const orig=business.site+'/';
-const pages=['',...services.map(s=>s.slug+'/'),'gallery/'];
+const pages=['','services/','gallery/','faq/','contact/','quote/',...services.map(s=>s.slug+'/')];
+assert.equal((sitemap.match(/<loc>/g)||[]).length,pages.length);
+const descriptions=new Set();
+const formHtml=read('quote/index.html');
 const titles = new Set();
 const bytes = new Set();
 let nLinks=0,nContacts=0;
@@ -21,20 +24,36 @@ for (const folder of pages) {
   const title=html.match(/<title>([^<]*)<\/title>/)[1];
   assert(!titles.has(title),title+' repeated');
   titles.add(title);
+  const desc=html.match(/<meta name="description" content="([^"]+)"/)[1];
+  assert(desc.length && !descriptions.has(desc),path+' missing or repeated description');
+  descriptions.add(desc);
+  assert(!/\b(?:discover|explore|explorer)\b/i.test(html));
+  assert.equal(html.includes('id="request"'),folder==='quote/');
+  assert(!html.includes('href="#'),path+' hash link');
+  for(const slug of ['services','gallery','faq','contact']) {
+    assert(html.includes('href="'+(folder?'../':'./')+slug+'/"'),path+' missing '+slug);
+  }
   assert.equal((html.match(/<h1[ >]/g)||[]).length,1,path);
   const ids=Array.from(html.matchAll(/ id="([^"]+)"/g),m=>m[1]);assert.equal(ids.length,new Set(ids).size,'Duplicate id');
   assert(html.includes('rel="canonical" href="'+orig+folder+'"'));
   assert(sitemap.includes('<loc>'+orig+folder+'</loc>'));
   const schema=JSON.parse(html.match(/<script type="application\/ld\+json">(.+?)<\/script>/s)[1]);
   assert.equal(schema['@graph'][0].telephone,'+'+business.number);
+  const type=name=>schema['@graph'].find(e=>e['@type']===name);
+  assert.equal(type('WebPage')?.url||type('ContactPage')?.url||type('CollectionPage')?.url,orig+folder);
+  if(folder) {
+    const crumbs=type('BreadcrumbList').itemListElement;
+    assert.equal(crumbs.at(-1).item,orig+folder);
+    assert.equal(crumbs.length,svc?3:2);
+  }
   if(svc) {
-    assert(html.includes('value="'+svc.slug+'" data-message='));
-    assert(html.match(/<option [^>]* selected>/)[0].includes('value="'+svc.slug+'"'));
-    assert.equal(schema['@graph'][1].url,orig+folder);
+    assert(formHtml.includes('value="'+svc.slug+'" data-message='));
+    assert(html.includes('href="../quote/?service='+svc.slug+'"'));
+    assert.equal(type('Service').url,orig+folder);
     assert(quote.examples[svc.slug].length>=3);
   }
   const social=html.match(/<meta property="og:image" content="([^"]+)"/)[1];
-  const links=Array.from(html.matchAll(/ (?:src|href)="([^"]+)"/g),m=>m[1]);
+  const links=Array.from(html.matchAll(/ (?:src|href|data-photo)="([^"]+)"/g),m=>m[1]);
   const candidates=Array.from(html.matchAll(/srcset="([^"]+)"/g),m=>m[1].split(', ').map(s=>s.split(' ')[0])).flat();
   for (const href of [...links,...candidates,social]) {
     nLinks++;
@@ -81,6 +100,7 @@ for(const network of ['ig','fb','instagram','facebook']) {
 assert.equal(quote.campaignFrom('?utm_source=%3Cscript%3E&ref=invalid').suffix,'');
 assert.equal(quote.draft({}),'Hi ROYALTY, could I get a quote?');
 const script=read('assets/royalty.js');
+assert(!script.includes('scrollIntoView'));
 assert(!script.includes("'Lead'"));assert(script.includes("'Contact'"));
 assert(!script.includes('innerHTML'));assert(!script.includes('eval('));
 console.log(pages.length+' pages, '+nLinks+' links and resources, '+nContacts+' phone and WhatsApp links, 24 ad drafts: all passed.');
