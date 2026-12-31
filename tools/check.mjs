@@ -82,6 +82,26 @@ for (const folder of pages) {
     bytes.add('assets/fonts/dm-400.woff');
   }
 }
+assert.equal((formHtml.match(/type="checkbox" name="service"/g)||[]).length,services.length);
+for (const id of ['draft-text','copy-message','area','details','suggestions']) {
+  assert(formHtml.includes('id="'+id+'"'),'Quote page missing '+id);
+}
+const combinations=(1 << services.length)-1;
+const source=quote.campaignFrom('?utm_source=facebook&ref=AC01').suffix;
+for (let mask=1; mask<=combinations; mask++) {
+  const jobs=services.filter((s,i)=>mask & (1<<i)).map(s=>({
+    label:s.short, service:s.message, choices:[quote.examples[s.slug][0]]
+  }));
+  const draft=quote.draft({jobs,area:'  Onverwacht ',details:' Gate & door #1 🔌 ',suffix:source});
+  const bullets=draft.split('\n').filter(line=>line.startsWith('• '));
+  assert.equal(bullets.length,jobs.length>1?jobs.length:0);
+  for(const [i,job] of jobs.entries()) {
+    if (jobs.length>1) assert.equal(bullets[i],'• '+job.label+' – '+job.choices[0]);
+    else assert(draft.includes(job.service+'?\nJob: '+job.choices[0]));
+  }
+  assert(draft.endsWith('Area: Onverwacht\nGate & door #1 🔌\nI found you on Facebook. (Ref AC01)'));
+  assert.equal(new URL(quote.whatsapp(business.number,draft)).searchParams.get('text'),draft);
+}
 assert.equal(gallery.length,8);
 assert.equal((read('gallery/index.html').match(/<article data-category=/g)||[]).length,8);
 for(const network of ['ig','fb','instagram','facebook']) {
@@ -103,5 +123,5 @@ const script=read('assets/royalty.js');
 assert(!script.includes('scrollIntoView'));
 assert(!script.includes("'Lead'"));assert(script.includes("'Contact'"));
 assert(!script.includes('innerHTML'));assert(!script.includes('eval('));
-console.log(pages.length+' pages, '+nLinks+' links and resources, '+nContacts+' phone and WhatsApp links, 24 ad drafts: all passed.');
+console.log(pages.length+' pages, '+nLinks+' links and resources, '+nContacts+' phone and WhatsApp links, 24 ad drafts, '+combinations+' service combinations: all passed.');
 console.log('Smallest mobile homepage candidates, fonts, scripts, all six photos, HTML and CSS, uncompressed:',[...bytes].reduce((total,p)=>total+statSync(join(root,p)).size,0),'bytes');

@@ -2,7 +2,7 @@
 const RoyaltyEnquiry = (() => {
   'use strict';
   const examples = {
-    'electrical-work': ['Power tripping', 'Plugs or lights', 'DB upgrade'],
+    'electrical-work': ['Power tripping', 'Plugs or lights', 'Distribution board'],
     'gate-motors': ['Gate stuck', 'Remote or battery', 'New motor'],
     'garage-doors': ['Door stuck', 'Motor fault', 'Installation'],
     'electric-fencing': ['Fence fault', 'Energiser', 'Installation'],
@@ -26,11 +26,22 @@ const RoyaltyEnquiry = (() => {
   }
   // Drop lone surrogates from cut-off emoji before encoding a link.
   const whatsapp = (number,text) => 'https://wa.me/'+number+'?text='+encodeURIComponent(text.replace(/[\ud800-\udfff]/gu,''));
-  function draft({service,choices=[],area='',details='',suffix=''}) {
-    const parts = ['Hi ROYALTY, could I get a quote'+(service?' for '+service:'')+'?'+suffix];
-    if (choices.length) parts.push('Job: '+choices.join(', '));
+  function draft({service,choices=[],jobs=[],area='',details='',suffix=''}) {
+    const multiple=jobs.length>1;
+    const subject=jobs[0]?.service||service;
+    const selected=jobs[0]?.choices||choices;
+    const about=multiple?' for these jobs':subject?' for '+subject:'';
+    const parts = ['Hi ROYALTY, could I get a quote'+about+'?'];
+    if (multiple) {
+      for (const job of jobs) {
+        parts.push('• '+job.label+(job.choices.length?' – '+job.choices.join(', '):''));
+      }
+    } else if (selected.length) {
+      parts.push('Job: '+selected.join(', '));
+    }
     if (area.trim()) parts.push('Area: '+area.trim());
     if (details.trim()) parts.push(details.trim());
+    if (suffix.trim()) parts.push(suffix.trim());
     return parts.join('\n');
   }
   return { examples, campaignFrom, draft, whatsapp };
