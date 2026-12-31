@@ -66,7 +66,7 @@
   document.addEventListener('keydown',event=>{
     if(event.key==='Escape' && nav.classList.contains('open')) {setNav(false);menu.focus();}
   });
-  matchMedia('(max-width:900px)').addEventListener('change',()=>setNav(false));
+  matchMedia('(max-width:930px)').addEventListener('change',()=>setNav(false));
   q('#year').textContent = String(new Date().getFullYear());
 
   // Keep the mobile bar off the form and out of the way of existing contact controls.
@@ -74,7 +74,7 @@
   let frame = false;
   function updateDock() {
     frame = false;
-    if (form) return;
+    if (form || page==='contact') return;
     const above = !heroActions || heroActions.getBoundingClientRect().bottom < q('header').offsetHeight;
     const contact = q('footer .foot-grid > div:last-child').getBoundingClientRect();
     const contactVisible = contact.bottom < innerHeight && contact.top > 60;
@@ -99,52 +99,111 @@
     }
   }
   let pixelReady = false;
+  const selectedJobs=()=>form?all('input[name="service"]:checked',form):[];
+  const serviceContext=()=> {
+    const selection=selectedJobs();
+    if (selection.length>1) return 'multiple';
+    return selection[0]?.value||(servicePage?page:'general');
+  };
   document.addEventListener('click',event=>{
     const a = event.target.closest('[data-contact]');
-    if (a) track(a.dataset.contact+'_click',a.dataset.service||(servicePage?page:q('#job')?.value||'general'),a.dataset.location);
+    if (a) track(a.dataset.contact+'_click',a.dataset.service||serviceContext(),a.dataset.location);
   });
   if (form) {
-    const job=q('#job');
     const requested=new URLSearchParams(location.search).get('service');
-    if (slugs.has(requested)) job.value=requested;
-    const advice=q('#advice'), fallback=advice.textContent;
-    const area = q('#area'), details = q('#details');
-    const suggestions = q('#suggestions');
-    const choices = q('.choices',suggestions);
-    const chosen = () => all('[aria-pressed=true]',choices).map(b=>b.textContent);
-    function updateHint() {
-      details.placeholder = chosen().length ? 'Anything else we should know?' :
-        (job.selectedOptions[0].dataset.hint || 'What needs fixing or installing?');
+    const services=all('input[name="service"]',form);
+    const area=q('#area'), details=q('#details'), advice=q('#advice');
+    const preview=q('#draft-text'), copy=q('#copy-message'), copyNote=q('#copy-note');
+    const suggestions=q('#suggestions'), choices=q('.choices',suggestions);
+    const extras=new Map();
+    const jobLabel=box=>box.parentElement.textContent.trim();
+    for (const box of services) {
+      extras.set(box.value,new Set());
+      if(box.value===requested) box.checked=true;
     }
-    function hint() {
-      const options = RoyaltyEnquiry.examples[job.value] || [];
-      advice.textContent=job.selectedOptions[0].dataset.tip||fallback;
-      suggestions.hidden=!options.length;
-      choices.replaceChildren(...options.map(text=>{
-        const button=document.createElement('button');
-        button.type='button';
-        button.textContent=text;
-        button.setAttribute('aria-pressed','false');
-        button.addEventListener('click',()=>{
-          button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
-          updateHint();
-        });
-        return button;
-      }));
-      updateHint();
+    function message() {
+      return RoyaltyEnquiry.draft({
+        jobs:selectedJobs().map(box=>({
+          service:box.dataset.message, label:jobLabel(box), choices:[...extras.get(box.value)]
+        })),
+        area:area.value, details:details.value, suffix
+      });
     }
-    job.addEventListener('change',hint);
-    hint();
-    form.hidden = false;
-    q('[data-form-contact]').hidden = false;
-    form.addEventListener('focusin',()=>track('quote_start',job.value,'quote'),{once:true});
+    function updateDraft() {
+      preview.textContent=message();
+      q('span',copy).textContent='Copy message';
+      copyNote.textContent='';
+      const jobs=selectedJobs();
+      const single=jobs.length===1?jobs[0]:null;
+      details.placeholder = jobs.some(box=>extras.get(box.value).size) ? 'Anything else we should know?' :
+        single?.dataset.hint||'Tell us what needs fixing or fitting.';
+      advice.textContent=single?.dataset.tip||'A photo of the job can help us quote. You can attach it in WhatsApp.';
+    }
+    function updateChoices() {
+      const selected=selectedJobs();
+      suggestions.hidden=!selected.length;
+      choices.replaceChildren();
+      for (const box of selected) {
+        const group=document.createElement('div');
+        group.setAttribute('role','group');
+        const label=jobLabel(box);
+        group.setAttribute('aria-label',label);
+        if (selected.length>1) {
+          const heading=document.createElement('strong');
+          heading.textContent=label;
+          group.append(heading);
+        }
+        for (const option of RoyaltyEnquiry.examples[box.value]) {
+          const values=extras.get(box.value);
+          const button=document.createElement('button');
+          button.type='button';
+          button.textContent=option;
+          button.setAttribute('aria-pressed',String(values.has(option)));
+          button.addEventListener('click',()=>{
+            if (values.has(option)) values.delete(option); else values.add(option);
+            button.setAttribute('aria-pressed',String(values.has(option)));
+            updateDraft();
+          });
+          group.append(button);
+        }
+        choices.append(group);
+      }
+      updateDraft();
+    }
+    for (const job of services) job.addEventListener('change',()=>{
+      if(!job.checked) extras.get(job.value).clear();
+      updateChoices();
+    });
+    area.addEventListener('input',updateDraft);
+    details.addEventListener('input',updateDraft);
+    copy.addEventListener('click',async()=>{
+      const text=message();
+      try {
+        await navigator.clipboard.writeText(text);
+        if (text!==message()) return;
+        q('span',copy).textContent='Copied';
+        copyNote.textContent='Message copied.';
+      } catch {
+        const range=document.createRange();
+        range.selectNodeContents(preview);
+        const selection=window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        q('span',copy).textContent='Select Copy on your device';
+        copyNote.textContent='Message selected. Choose Copy on your device.';
+      }
+    });
+    updateChoices();
+    addEventListener('pageshow',updateChoices);
+    form.hidden=false;
+    q('[data-form-contact]').hidden=false;
+    form.addEventListener('focusin',()=>track('quote_start',serviceContext(),'quote'),{once:true});
     form.addEventListener('submit',event=>{
       event.preventDefault();
-      const need = job.selectedOptions[0].dataset.message;
-      const message = RoyaltyEnquiry.draft({service:need, choices:chosen(), area:area.value, details:details.value, suffix});
-      const target = waLink(message);
+      const target=waLink(message());
       const placement=event.submitter?.hasAttribute('data-form-contact')?'footer':'quote';
-      try { track('whatsapp_click',job.value,placement); } finally { location.assign(target); }
+      try { track('whatsapp_click',serviceContext(),placement); }
+      finally { location.assign(target); }
     });
   }
 
